@@ -1,0 +1,257 @@
+import subprocess
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from aoc import cli
+from aoc.cli import new, run
+
+
+def test_new_creates_solution_and_example(tmp_path):
+    (tmp_path / "solutions").mkdir()
+    source = Path(__file__).parents[1] / "solutions/template.py"
+    (tmp_path / "solutions/template.py").write_text(source.read_text())
+    new(tmp_path, 1, 2025)
+    path = tmp_path / "solutions/2025/day01.py"
+    assert path.exists()
+    assert (tmp_path / "examples/2025/day01.txt").exists()
+    spec = importlib.util.spec_from_file_location("day", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.parse("x") == "x"
+
+
+def test_new_refuses_overwrite(tmp_path):
+    (tmp_path / "solutions/2025").mkdir(parents=True)
+    (tmp_path / "solutions/2025/day01.py").write_text("existing")
+    with pytest.raises(FileExistsError):
+        new(tmp_path, 1, 2025)
+
+
+def make_solution(root, body):
+    path = root / "solutions/2025/day01.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body)
+    return path
+
+
+def test_run_with_example_prints_answers(tmp_path, capsys):
+    make_solution(tmp_path, "def parse(t): return t.split()\n"
+                            "def part1(d): return len(d)\n"
+                            "def part2(d): raise NotImplementedError\n")
+    example = tmp_path / "ex.txt"
+    example.write_text("a b c\n")
+    run(tmp_path, 1, 2025, example=example)
+    out = capsys.readouterr().out
+    assert "part 1: 3" in out
+    assert "part 2: not implemented" in out
+
+
+def test_run_single_part(tmp_path, capsys):
+    make_solution(tmp_path, "def parse(t): return t\n"
+                            "def part1(d): return 1\n"
+                            "def part2(d): return 2\n")
+    example = tmp_path / "ex.txt"
+    example.write_text("")
+    run(tmp_path, 1, 2025, part=2, example=example)
+    out = capsys.readouterr().out
+    assert "part 2: 2" in out
+    assert "part 1" not in out
+
+
+def test_main_missing_solution_exits_1(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.inputs, "repo_root", lambda: tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["run", "7", "--year", "2025", "-e"])
+    assert exc.value.code == 1
+    assert capsys.readouterr().err.strip()
+
+
+def test_main_use_example_missing_file_exits_1(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.inputs, "repo_root", lambda: tmp_path)
+    make_solution(tmp_path, "def parse(t): return t\ndef part1(d): return 1\ndef part2(d): return 2\n")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["run", "1", "--year", "2025", "-e"])
+    assert exc.value.code == 1
+    assert "example not found" in capsys.readouterr().err
+
+
+def test_run_parses_fresh_data_for_each_part(tmp_path, capsys):
+    make_solution(tmp_path, "def parse(t): return [1]\n"
+                            "def part1(d): return d.pop()\n"
+                            "def part2(d): return len(d)\n")
+    example = tmp_path / "ex.txt"
+    example.write_text("")
+    run(tmp_path, 1, 2025, example=example)
+    assert "part 2: 1" in capsys.readouterr().out
+
+
+def test_main_rejects_invalid_day():
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["new", "0"])
+    assert exc.value.code == 2
+
+
+def test_default_day_requires_december():
+    from datetime import datetime
+
+    assert cli.default_day(datetime(2026, 12, 4)) == 4
+    with pytest.raises(ValueError):
+        cli.default_day(datetime(2026, 11, 30))
+
+
+@pytest.mark.parametrize(("markdown", "expected"), [("Part One", 1), ("Part Two", 2)])
+def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown, expected):
+    calls = {}
+    template = tmp_path / "solutions/template.py"
+    template.parent.mkdir(parents=True)
+    template.write_text("# template")
+    monkeypatch.setattr(cli.inputs, "fetch_input", lambda *args: "input")
+    monkeypatch.setattr(cli.inputs, "fetch_puzzle", lambda *args: markdown)
+    monkeypatch.setattr(cli.shutil, "which", lambda _: "/usr/bin/codex")
+
+    solution = tmp_path / "solutions/2026/day03.py"
+    solution.parent.mkdir(parents=True, exist_ok=True)
+    solution.write_text("def parse(t): return t\ndef part1(d): return ' 42 '\ndef part2(d): return 2\n")
+
+    def fake_run(command, **kwargs):
+        calls["command"] = command
+        calls["kwargs"] = kwargs
+        Path(command[command.index("-o") + 1]).write_text("report")
+        solution_path = tmp_path / "solutions/2026/day03.py"
+        solution_path.parent.mkdir(parents=True, exist_ok=True)
+        solution_path.write_text("def parse(t): return t\ndef part1(d): return 1\ndef part2(d): return 2\n")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: "That's the right answer!")
+    monkeypatch.setattr(cli, "commit_solution", lambda *args: None)
+    cli.solve(tmp_path, 3, 2026)
+    command = calls["command"]
+    assert command[:2] == ["codex", "exec"]
+    assert command[command.index("-s") + 1] == "workspace-write"
+    assert command[command.index("-C") + 1] == str(tmp_path)
+    assert command[command.index("-o") + 1].endswith(f"part{expected}.md")
+    assert command[-1].endswith("Do not fetch anything or submit answers.")
+    assert calls["kwargs"]["stdin"] is cli.subprocess.DEVNULL
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        ("That's the right answer!", ("correct", None)),
+        ("Not right; too high. Please wait one minute before trying again.", ("wrong", "too high")),
+        ("You have 5m 0s left to wait", ("rate_limited", 300)),
+        ("You have 37s left to wait", ("rate_limited", 37)),
+        ("Did you already complete it?", ("already_solved", None)),
+    ],
+)
+def test_verdict(response, expected):
+    assert cli.verdict(response) == expected
+
+
+def setup_solve(tmp_path, monkeypatch, puzzle="Part One\nPart Two", answers=None, responses=None):
+    answers = answers or {1: "11", 2: "22"}
+    responses = iter(responses or ["That's the right answer!"] * len(answers))
+    (tmp_path / "solutions/2026").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "solutions/template.py").write_text("# template")
+    (tmp_path / "solutions/2026/day01.py").write_text(
+        "def parse(text): return text\n"
+        f"def part1(data): return {answers.get(1)!r}\n"
+        f"def part2(data): return {answers.get(2)!r}\n"
+    )
+    monkeypatch.setattr(cli.inputs, "fetch_input", lambda *args: "real")
+    monkeypatch.setattr(cli.inputs, "fetch_puzzle", lambda *args: puzzle)
+    monkeypatch.setattr(cli.shutil, "which", lambda _: "/usr/bin/codex")
+    monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: next(responses))
+    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: None)
+    commits = []
+    monkeypatch.setattr(cli, "commit_solution", lambda root, year, day, part: commits.append(part))
+    return commits
+
+
+def test_commit_solution_commits_only_changed_solution(tmp_path, capsys):
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run([*git[:3], "config", "user.name", "t"], check=True)
+    subprocess.run([*git[:3], "config", "user.email", "t@t"], check=True)
+    solution = tmp_path / "solutions/2026/day01.py"
+    solution.parent.mkdir(parents=True)
+    solution.write_text("x = 1\n")
+    (tmp_path / "other.txt").write_text("untouched\n")
+    cli.commit_solution(tmp_path, 2026, 1, 1)
+    cli.commit_solution(tmp_path, 2026, 1, 1)  # nothing changed: no second commit
+    log = subprocess.run([*git[:3], "log", "--format=%s"], capture_output=True, text=True).stdout.split("\n")
+    assert [line for line in log if line] == ["Solve 2026 day 1 part 1"]
+    status = subprocess.run([*git[:3], "status", "--porcelain"], capture_output=True, text=True).stdout
+    assert "other.txt" in status
+
+
+def test_solve_submits_both_parts(tmp_path, monkeypatch, capsys):
+    commits = setup_solve(tmp_path, monkeypatch, puzzle="Part One")
+    puzzle_calls = iter(["Part One", "Part One\nPart Two"])
+    monkeypatch.setattr(cli.inputs, "fetch_puzzle", lambda *args: next(puzzle_calls))
+    cli.solve(tmp_path, 1, 2026)
+    assert "part 1: submitting 11" in capsys.readouterr().out
+    log = json.loads((tmp_path / ".codex-runs/2026-day01-submissions.json").read_text())
+    assert [(row["part"], row["kind"]) for row in log] == [(1, "correct"), (2, "correct")]
+    assert commits == [1, 2]
+
+
+def test_solve_wrong_then_correct_reprompts(tmp_path, monkeypatch, capsys):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["too high", "That's the right answer!"])
+    prompts = []
+    runs = 0
+
+    def fake_run(command, **kwargs):
+        nonlocal runs
+        prompts.append(command[-1])
+        runs += 1
+        if runs > 1:
+            (tmp_path / "solutions/2026/day01.py").write_text(
+                "def parse(text): return text\ndef part1(data): return '12'\ndef part2(data): return '22'\n"
+            )
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    cli.solve(tmp_path, 1, 2026)
+    assert len(prompts) == 2
+    assert "previous answer 11" in prompts[1]
+    assert "11" in prompts[1]
+
+
+def test_solve_never_resubmits_logged_wrong(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["That's the right answer!"])
+    log_path = tmp_path / ".codex-runs/2026-day01-submissions.json"
+    log_path.parent.mkdir(parents=True)
+    log_path.write_text(json.dumps([{"part": 1, "answer": "11", "kind": "wrong", "detail": "too low"}]))
+    submitted = []
+    monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: submitted.append(args))
+    with pytest.raises(SystemExit) as exc:
+        cli.solve(tmp_path, 1, 2026, attempts=1)
+    assert exc.value.code == 1
+    assert submitted == []
+
+
+def test_solve_rate_limit_waits_and_resubmits_same_answer(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["You gave an answer too recently; you have 37s left to wait", "That's the right answer!"])
+    sleeps = []
+    monkeypatch.setattr(cli.time, "sleep", sleeps.append)
+    cli.solve(tmp_path, 1, 2026)
+    assert sleeps == [38]
+
+
+def test_solve_no_submit_prints_answer(tmp_path, monkeypatch, capsys):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One")
+    submitted = []
+    monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: submitted.append(args))
+    cli.solve(tmp_path, 1, 2026, no_submit=True)
+    assert capsys.readouterr().out.strip().endswith("11")
+    assert submitted == []
+
+
+def test_solve_attempts_exhausted_exits_one(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["too high", "too high"])
+    with pytest.raises(SystemExit) as exc:
+        cli.solve(tmp_path, 1, 2026, attempts=2)
+    assert exc.value.code == 1

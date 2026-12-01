@@ -1,0 +1,302 @@
+"""Command-line interface for creating and running solutions."""
+
+import argparse
+import json
+import importlib.util
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import subprocess
+import time
+from datetime import datetime, timedelta, timezone
+
+from . import inputs
+
+
+def _year(value: int | None) -> int:
+    """Return an explicit year or the ``AOC_YEAR`` environment year."""
+    return value or int(os.getenv("AOC_YEAR", "2026"))
+
+
+def _solution(root: Path, year: int, day: int) -> Path:
+    """Return the solution path for a year and day."""
+    return Path(root) / "solutions" / str(year) / f"day{day:02d}.py"
+
+
+def new(root: Path, day: int, year: int) -> None:
+    """Create a solution and empty example, raising on an existing solution."""
+    path = _solution(root, year, day)
+    if path.exists():
+        raise FileExistsError(f"solution already exists: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(root) / "solutions/template.py", path)
+    example = Path(root) / "examples" / str(year) / f"day{day:02d}.txt"
+    example.parent.mkdir(parents=True, exist_ok=True)
+    example.touch(exist_ok=True)
+    print(path)
+
+
+def run(root: Path, day: int, year: int, part: int | None = None, example=None) -> None:
+    """Run one or both solution parts using an optional example path."""
+    path = _solution(root, year, day)
+    if not path.exists():
+        raise FileNotFoundError(f"solution not found: {path}")
+    text = Path(example).read_text() if example else inputs.fetch_input(year, day, root)
+    parts = [part] if part else [1, 2]
+    for number in parts:
+        start = time.perf_counter()
+        answer = compute_answer(root, year, day, number, text)
+        elapsed = time.perf_counter() - start
+        if answer is None:
+            print(f"part {number}: not implemented")
+            continue
+        print(f"part {number}: {answer} ({elapsed:.6f}s)")
+
+
+def compute_answer(root: Path, year: int, day: int, part: int, text: str) -> str | None:
+    """Load a solution and return one normalized answer, or None if unavailable."""
+    path = _solution(root, year, day)
+    spec = importlib.util.spec_from_file_location(f"solution_{year}_{day}", path)
+    module = importlib.util.module_from_spec(spec)
+    exec(compile(path.read_text(), path, "exec"), module.__dict__)
+    try:
+        data = module.parse(text)
+        answer = getattr(module, f"part{part}")(data)
+    except NotImplementedError:
+        return None
+    answer = str(answer).strip() if answer is not None else ""
+    return answer or None
+
+
+def default_day(now=None) -> int:
+    """Return the AoC day today, requiring December."""
+    current = now or datetime.now(timezone(timedelta(hours=-5)))
+    if current.month != 12:
+        raise ValueError("day is required outside December")
+    return current.day
+
+
+def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool = False, attempts: int = 3) -> None:
+    """Fetch today's materials and run Codex against the relevant part."""
+    if attempts < 1:
+        raise ValueError("attempts must be at least 1")
+    try:
+        text = inputs.fetch_input(year, day, root)
+        puzzle = inputs.fetch_puzzle(year, day, root)
+    except RuntimeError as error:
+        if not wait or "not unlocked yet" not in str(error):
+            raise
+        unlock = datetime(year, 12, day, tzinfo=timezone(timedelta(hours=-5)))
+        local_unlock = unlock.astimezone()
+        print(f"waiting until {local_unlock.strftime('%H:%M:%S')} local", flush=True)
+        delay = (unlock.astimezone(timezone.utc) - datetime.now(timezone.utc)).total_seconds() + 2
+        if delay > 0:
+            time.sleep(delay)
+        text = inputs.fetch_input(year, day, root)
+        puzzle = inputs.fetch_puzzle(year, day, root)
+    solution = _solution(root, year, day)
+    if not solution.exists():
+        new(root, day, year)
+    if not shutil.which("codex"):
+        raise RuntimeError("codex is not on PATH")
+    log_path = root / ".codex-runs" / f"{year}-day{day:02d}-submissions.json"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    records = json.loads(log_path.read_text()) if log_path.exists() else []
+    part = 2 if "Part Two" in puzzle else 1
+    while True:
+        if any(record["part"] == part and record["kind"] in ("correct", "already_solved") for record in records):
+            if part == 1 and "Part Two" in puzzle:
+                puzzle = inputs.fetch_puzzle(year, day, root)
+                part = 2
+                continue
+            print("done")
+            return
+        rejected = [record["answer"] for record in records if record["part"] == part and record["kind"] == "wrong"]
+        for attempt in range(1, attempts + 1):
+            output = root / ".codex-runs" / f"{year}-day{day:02d}-part{part}.md"
+            prompt = (
+                f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md. "
+                f"Puzzle text: puzzles/{year}/day{day:02d}.md "
+                f"Real input: inputs/{year}/day{day:02d}.txt "
+                f"Solution file: solutions/{year}/day{day:02d}.py "
+                "Do not fetch anything or submit answers."
+            )
+            if rejected:
+                previous = next(
+                    record for record in reversed(records)
+                    if record["part"] == part and record["kind"] == "wrong"
+                )
+                prompt += (
+                    f" Your previous answer {rejected[-1]} was rejected by Advent of Code "
+                    f"({previous['detail'] or 'wrong'}). All rejected answers for this part: "
+                    f"{', '.join(rejected)}. Find the bug; re-check the example and the puzzle text."
+                )
+            command = ["codex", "exec", "-s", "workspace-write", "-C", str(root), "-o", str(output), prompt]
+            print(f"part {part}: running Codex")
+            try:
+                subprocess.run(command, stdin=subprocess.DEVNULL, check=True)
+            except subprocess.CalledProcessError:
+                raise SystemExit(1)
+            answer = compute_answer(root, year, day, part, text)
+            if answer is None:
+                print(f"part {part}: no answer", file=sys.stderr)
+                raise SystemExit(1)
+            if no_submit:
+                print(answer)
+                return
+            prior_wrong = any(record["part"] == part and record["answer"] == answer and record["kind"] == "wrong" for record in records)
+            if prior_wrong:
+                kind, detail = "wrong", next(record["detail"] for record in records if record["part"] == part and record["answer"] == answer and record["kind"] == "wrong")
+            else:
+                print(f"part {part}: submitting {answer}")
+                while True:
+                    response = inputs.submit_answer(year, day, part, answer, root)
+                    kind, detail = verdict(response)
+                    if kind != "rate_limited":
+                        break
+                    records.append({"part": part, "answer": answer, "kind": kind, "detail": detail})
+                    log_path.write_text(json.dumps(records, indent=2) + "\n")
+                    minutes, seconds = divmod(detail, 60)
+                    wait_text = f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
+                    print(f"part {part}: rate-limited ({wait_text}), waiting")
+                    time.sleep(detail + 1)
+            records.append({"part": part, "answer": answer, "kind": kind, "detail": detail})
+            log_path.write_text(json.dumps(records, indent=2) + "\n")
+            if kind == "correct":
+                commit_solution(root, year, day, part)
+            if kind in ("correct", "already_solved"):
+                if part == 1:
+                    puzzle = inputs.fetch_puzzle(year, day, root)
+                    if "Part Two" in puzzle:
+                        part = 2
+                        break
+                print("done")
+                return
+            rejected.append(answer)
+            if attempt < attempts:
+                print(f"part {part}: wrong ({detail or 'wrong'}), retrying {attempt + 1}/{attempts}")
+            else:
+                raise SystemExit(1)
+
+
+def commit_solution(root: Path, year: int, day: int, part: int) -> None:
+    """Commit the day's solution file so each accepted part gets its own diff."""
+    path = _solution(root, year, day).relative_to(root)
+    git = ["git", "-C", str(root)]
+    added = subprocess.run([*git, "add", "--", str(path)], capture_output=True, text=True)
+    staged = subprocess.run([*git, "diff", "--cached", "--quiet", "--", str(path)])
+    if added.returncode != 0 or staged.returncode == 0:
+        return
+    message = f"Solve {year} day {day} part {part}"
+    result = subprocess.run([*git, "commit", "-q", "-m", message, "--", str(path)], capture_output=True, text=True)
+    if result.returncode == 0:
+        print(f"part {part}: committed ({message})")
+    else:
+        print(f"part {part}: commit failed: {result.stderr.strip()}", file=sys.stderr)
+
+
+def verdict(response: str) -> tuple[str, str | int | None]:
+    """Classify an Advent of Code answer response."""
+    lowered = response.lower()
+    if "that's the right answer" in lowered:
+        return "correct", None
+    if "too recently" in lowered or ("you have" in lowered and "left to wait" in lowered):
+        minutes = re.search(r"(\d+)m", lowered)
+        seconds = re.search(r"(\d+)s", lowered)
+        return "rate_limited", (int(minutes.group(1)) * 60 if minutes else 0) + (int(seconds.group(1)) if seconds else 0)
+    if "already complete" in lowered or "already solved" in lowered:
+        return "already_solved", None
+    if "too high" in lowered:
+        return "wrong", "too high"
+    if "too low" in lowered:
+        return "wrong", "too low"
+    return "wrong", "wrong"
+
+
+def submit(root: Path, day: int, part: int, answer: str, year: int) -> bool:
+    """Submit an answer, print the parsed verdict, and report next workflow."""
+    response = inputs.submit_answer(year, day, part, answer, root)
+    kind, detail = verdict(response)
+    if kind == "correct":
+        print("correct")
+        if part == 1:
+            print(f"next: uv run aoc solve {day}")
+        return True
+    if kind == "rate_limited":
+        minutes, seconds = divmod(detail, 60)
+        wait_text = f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
+        print(f"rate-limited: {wait_text} left")
+    elif kind == "already_solved":
+        print("already solved")
+    elif detail == "too high":
+        print("wrong (too high)")
+    elif detail == "too low":
+        print("wrong (too low)")
+    else:
+        print("wrong")
+    return False
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Parse CLI arguments and run a command; user errors exit with status one."""
+    parser = argparse.ArgumentParser(prog="aoc")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    for command in ("new", "run", "fetch", "solve", "submit"):
+        subparser = subparsers.add_parser(command)
+        if command == "solve":
+            subparser.add_argument("day", type=int, nargs="?")
+            subparser.add_argument("--wait", action="store_true")
+            subparser.add_argument("--no-submit", action="store_true")
+            subparser.add_argument("--attempts", type=int, default=3)
+        elif command == "submit":
+            subparser.add_argument("day", type=int)
+            subparser.add_argument("part", type=int, choices=(1, 2))
+            subparser.add_argument("answer")
+        else:
+            subparser.add_argument("day", type=int)
+        subparser.add_argument("--year", type=int)
+        if command == "run":
+            subparser.add_argument("--part", type=int, choices=(1, 2))
+            subparser.add_argument("-e", "--use-example", action="store_true")
+            subparser.add_argument("--example", nargs="?", const="__default_example__")
+    args = parser.parse_args(argv)
+    if args.command == "solve" and args.attempts < 1:
+        parser.error("--attempts must be at least 1")
+    if args.command == "solve" and args.day is None:
+        try:
+            args.day = default_day()
+        except ValueError as error:
+            parser.error(str(error))
+    if not 1 <= args.day <= 25:
+        parser.error("day must be between 1 and 25")
+    root = inputs.repo_root()
+    year = _year(args.year)
+    try:
+        if args.command == "new":
+            new(root, args.day, year)
+        elif args.command == "fetch":
+            inputs.fetch_input(year, args.day, root)
+            print("input cached")
+        elif args.command == "solve":
+            solve(root, args.day, year, args.wait, args.no_submit, args.attempts)
+        elif args.command == "submit":
+            success = submit(root, args.day, args.part, args.answer, year)
+            if not success:
+                raise SystemExit(1)
+        else:
+            example = args.example
+            if args.use_example or example == "__default_example__":
+                candidate = root / "examples" / str(year) / f"day{args.day:02d}.txt"
+                if not candidate.exists():
+                    raise FileNotFoundError(f"example not found: {candidate}")
+                example = candidate
+            run(root, args.day, year, args.part, example)
+    except (FileExistsError, FileNotFoundError, RuntimeError, ValueError, OSError) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+if __name__ == "__main__":
+    main()

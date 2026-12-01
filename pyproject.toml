@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aoc-toolkit"
+version = "0.1.0"
+description = "Reusable Advent of Code solving toolkit"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[project.scripts]
+aoc = "aoc.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["aoc"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
