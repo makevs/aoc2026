@@ -105,6 +105,8 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
         raise RuntimeError("codex is not on PATH")
     log_path = root / ".codex-runs" / f"{year}-day{day:02d}-submissions.json"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    input_lines = text.splitlines()
+    input_preview = "\n".join(line[:200] for line in input_lines[:10])
     records = json.loads(log_path.read_text()) if log_path.exists() else []
     part = 2 if "Part Two" in puzzle else 1
     while True:
@@ -119,11 +121,17 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
         for attempt in range(1, attempts + 1):
             output = root / ".codex-runs" / f"{year}-day{day:02d}-part{part}.md"
             prompt = (
-                f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md. "
-                f"Puzzle text: puzzles/{year}/day{day:02d}.md "
-                f"Real input: inputs/{year}/day{day:02d}.txt "
-                f"Solution file: solutions/{year}/day{day:02d}.py "
-                "Do not fetch anything or submit answers."
+                f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md.\n\n"
+                "AGENTS.md is already in your context and this prompt contains everything needed; "
+                "do not read other files or explore the repo. Write the solution, put the example "
+                f"into examples/{year}/day{day:02d}.txt and EXAMPLE, then verify in ONE shell command: "
+                f"example run, real run, and the inline EXAMPLE run. Do not fetch anything or submit answers.\n\n"
+                f"Puzzle text (puzzles/{year}/day{day:02d}.md):\n{puzzle}\n\n"
+                f"Input shape: {len(input_lines)} lines, max line length "
+                f"{max(map(len, input_lines), default=0)} characters. First 10 lines "
+                "(each truncated to 200 characters):\n"
+                f"{input_preview}\n\n"
+                f"Current solution (solutions/{year}/day{day:02d}.py):\n{solution.read_text()}"
             )
             if rejected:
                 previous = next(
@@ -138,7 +146,11 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
             command = ["codex", "exec", "-s", "workspace-write", "-C", str(root), "-o", str(output), prompt]
             print(f"part {part}: running Codex")
             try:
-                subprocess.run(command, stdin=subprocess.DEVNULL, check=True)
+                env = os.environ.copy()
+                env["UV_CACHE_DIR"] = str(root / ".codex-runs" / "uv-cache")
+                env["UV_OFFLINE"] = "1"
+                env["PYTHONDONTWRITEBYTECODE"] = "1"
+                subprocess.run(command, stdin=subprocess.DEVNULL, check=True, env=env)
             except subprocess.CalledProcessError:
                 raise SystemExit(1)
             answer = compute_answer(root, year, day, part, text)
