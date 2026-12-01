@@ -48,7 +48,7 @@ def test_download_caches_and_sends_headers(tmp_path, monkeypatch, clean_env):
     assert inputs.fetch_input(2020, 5, tmp_path) == "1 2 3"
     assert seen["url"] == "https://adventofcode.com/2020/day/5/input"
     assert seen["cookie"] == "session=abc"
-    assert "@" not in seen["agent"]
+    assert seen["agent"] == "aoc-tests <tests@example.com>"
     assert inputs.input_path(2020, 5, tmp_path).read_text() == "1 2 3"
 
 
@@ -134,3 +134,13 @@ def test_submit_verdicts(tmp_path, monkeypatch, capsys, response, verdict):
     monkeypatch.setattr(inputs, "submit_answer", lambda *args: response)
     success = __import__("aoc.cli", fromlist=["submit"]).submit(tmp_path, 1, 2, "42", 2026)
     assert ("correct" if success else capsys.readouterr().out.splitlines()[0]) == verdict
+
+
+@pytest.mark.parametrize("value", [None, "", "aoc-toolkit (python urllib)"])
+def test_user_agent_requires_contact(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("AOC_USER_AGENT")
+    else:
+        monkeypatch.setenv("AOC_USER_AGENT", value)
+    with pytest.raises(RuntimeError, match="AOC_USER_AGENT"):
+        inputs.user_agent()

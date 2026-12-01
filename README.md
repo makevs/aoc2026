@@ -9,8 +9,8 @@ uv sync
 ```
 
 Put your session cookie in `AOC_SESSION`, `.aoc_session` (repo root, gitignored)
-or `~/.config/aocd/token`. Optionally set `AOC_USER_AGENT` (AoC asks automated
-tools to identify themselves) and `AOC_YEAR` (default 2026).
+or `~/.config/aocd/token`. `AOC_USER_AGENT` is required and must contain a contact email (AoC asks automated
+tools to identify themselves); keep it in your shell profile, not the repo. `AOC_YEAR` defaults to 2026.
 
 ## Daily workflow
 

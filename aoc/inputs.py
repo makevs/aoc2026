@@ -9,6 +9,16 @@ import time
 from urllib.request import Request, urlopen
 
 
+def user_agent() -> str:
+    """Return ``AOC_USER_AGENT``; AoC asks automated tools to include a contact, so require an email."""
+    agent = os.getenv("AOC_USER_AGENT", "").strip()
+    if "@" not in agent:
+        raise RuntimeError(
+            'AOC_USER_AGENT must be set with a contact email, e.g. "github.com/you/repo by you <you@example.com>"'
+        )
+    return agent
+
+
 def repo_root() -> Path:
     """Return the repository root containing the ``aoc`` package."""
     return Path(__file__).resolve().parent.parent
@@ -151,7 +161,7 @@ def fetch_puzzle(year: int, day: int, root=None) -> str:
         f"https://adventofcode.com/{year}/day/{day}",
         headers={
             "Cookie": f"session={session_token(root)}",
-            "User-Agent": os.getenv("AOC_USER_AGENT", "aoc-toolkit (python urllib)"),
+            "User-Agent": user_agent(),
         },
     )
     markdown = html_to_markdown(urlopen(request).read().decode())
@@ -169,7 +179,7 @@ def submit_answer(year: int, day: int, part: int, answer: str, root=None) -> str
         data=urlencode({"level": part, "answer": answer}).encode(),
         headers={
             "Cookie": f"session={session_token(root)}",
-            "User-Agent": os.getenv("AOC_USER_AGENT", "aoc-toolkit (python urllib)"),
+            "User-Agent": user_agent(),
             "Content-Type": "application/x-www-form-urlencoded",
         },
     )
@@ -229,7 +239,7 @@ def fetch_input(year: int, day: int, root=None) -> str:
         f"https://adventofcode.com/{year}/day/{day}/input",
         headers={
             "Cookie": f"session={session_token(root)}",
-            "User-Agent": os.getenv("AOC_USER_AGENT", "aoc-toolkit (python urllib)"),
+            "User-Agent": user_agent(),
         },
     )
     data = urlopen(request).read().decode().rstrip("\n")

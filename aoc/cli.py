@@ -82,6 +82,8 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
     """Fetch today's materials and run Codex against the relevant part."""
     if attempts < 1:
         raise ValueError("attempts must be at least 1")
+    inputs.user_agent()  # fail now, not after waiting for the unlock
+    inputs.session_token(root)
     try:
         text = inputs.fetch_input(year, day, root)
         puzzle = inputs.fetch_puzzle(year, day, root)
