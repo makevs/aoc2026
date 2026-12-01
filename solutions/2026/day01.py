@@ -61,7 +61,11 @@ def part1(data):
 
 def part2(data):
     """Solve part two for parsed data and return its answer."""
-    raise NotImplementedError
+    least_common = Counter(data).most_common()[:-4:-1]
+    result = 1
+    for identifier, _ in least_common:
+        result *= identifier
+    return result
 
 
 if __name__ == "__main__":
