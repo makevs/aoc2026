@@ -1,0 +1,7 @@
+# Advent of Code session cookie. Copy to .aoc_session (gitignored) and
+# replace the line below with your cookie value:
+#   adventofcode.com -> DevTools (F12) -> Storage/Application -> Cookies -> "session"
+# Lasts about a month; refresh it when fetches start failing.
+# Alternatives: AOC_SESSION env var, or ~/.config/aocd/token (same format).
+# Also required: AOC_USER_AGENT with a contact email, set in your shell profile.
+paste-your-session-cookie-here

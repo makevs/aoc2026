@@ -8,7 +8,7 @@ Standard-library-only Python helpers plus a small CLI for AoC.
 uv sync
 ```
 
-Put your session cookie in `AOC_SESSION`, `.aoc_session` (repo root, gitignored)
+Put your session cookie in `AOC_SESSION`, `.aoc_session` (copy `.aoc_session.example`; gitignored)
 or `~/.config/aocd/token`. `AOC_USER_AGENT` is required and must contain a contact email (AoC asks automated
 tools to identify themselves); keep it in your shell profile, not the repo. `AOC_YEAR` defaults to 2026.
 

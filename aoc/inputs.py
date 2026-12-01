@@ -215,8 +215,12 @@ def session_token(root=None) -> str:
     base = Path(root) if root is not None else repo_root()
     for path in (base / ".aoc_session", Path.home() / ".config/aocd/token"):
         if path.is_file():
-            return path.read_text().strip()
-    raise RuntimeError("No session token; set AOC_SESSION or create .aoc_session")
+            values = [line.strip() for line in path.read_text().splitlines()]
+            values = [line for line in values if line and not line.startswith("#")]
+            if len(values) != 1 or values[0] == "paste-your-session-cookie-here":
+                raise RuntimeError(f"{path} must contain exactly one session token line (your cookie value)")
+            return values[0]
+    raise RuntimeError("No session token; set AOC_SESSION or copy .aoc_session.example to .aoc_session")
 
 
 def _unlocked(year: int, day: int, now=None) -> bool:

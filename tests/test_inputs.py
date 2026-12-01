@@ -144,3 +144,21 @@ def test_user_agent_requires_contact(monkeypatch, value):
         monkeypatch.setenv("AOC_USER_AGENT", value)
     with pytest.raises(RuntimeError, match="AOC_USER_AGENT"):
         inputs.user_agent()
+
+
+def test_token_file_ignores_comments(tmp_path, clean_env):
+    (tmp_path / ".aoc_session").write_text("# comment\n\n  abc123  \n")
+    assert inputs.session_token(tmp_path) == "abc123"
+
+
+def test_token_file_placeholder_only_comments_raises(tmp_path, clean_env):
+    (tmp_path / ".aoc_session").write_text("# only comments\n")
+    with pytest.raises(RuntimeError, match="exactly one"):
+        inputs.session_token(tmp_path)
+
+
+def test_unedited_example_raises(tmp_path, clean_env):
+    example = inputs.repo_root() / ".aoc_session.example"
+    (tmp_path / ".aoc_session").write_text(example.read_text())
+    with pytest.raises(RuntimeError, match="exactly one"):
+        inputs.session_token(tmp_path)
