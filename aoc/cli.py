@@ -93,11 +93,22 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
         unlock = datetime(year, 12, day, tzinfo=timezone(timedelta(hours=-5)))
         local_unlock = unlock.astimezone()
         print(f"waiting until {local_unlock.strftime('%H:%M:%S')} local", flush=True)
-        delay = (unlock.astimezone(timezone.utc) - datetime.now(timezone.utc)).total_seconds() + 2
+        delay = (unlock.astimezone(timezone.utc) - datetime.now(timezone.utc)).total_seconds() + 0.3
         if delay > 0:
             time.sleep(delay)
-        text = inputs.fetch_input(year, day, root)
-        puzzle = inputs.fetch_puzzle(year, day, root)
+        retry_deadline = time.monotonic() + 30
+        while True:
+            try:
+                text = inputs.fetch_input(year, day, root)
+                puzzle = inputs.fetch_puzzle(year, day, root)
+                break
+            except RuntimeError as retry_error:
+                if "not unlocked yet" not in str(retry_error):
+                    raise
+                remaining = retry_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(0.5, remaining))
     solution = _solution(root, year, day)
     if not solution.exists():
         new(root, day, year)
@@ -107,6 +118,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
     log_path.parent.mkdir(parents=True, exist_ok=True)
     input_lines = text.splitlines()
     input_preview = "\n".join(line[:200] for line in input_lines[:10])
+    input_path = f"inputs/{year}/day{day:02d}.txt"
     records = json.loads(log_path.read_text()) if log_path.exists() else []
     part = 2 if "Part Two" in puzzle else 1
     while True:
@@ -120,17 +132,27 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
         rejected = [record["answer"] for record in records if record["part"] == part and record["kind"] == "wrong"]
         for attempt in range(1, attempts + 1):
             output = root / ".codex-runs" / f"{year}-day{day:02d}-part{part}.md"
+            input_block = (
+                f"Full input ({input_path}):\n{text}\n\n"
+                if len(text) <= 8000
+                else (
+                    f"Input shape: {len(input_lines)} lines, max line length "
+                    f"{max(map(len, input_lines), default=0)} characters. First 10 lines "
+                    "(each truncated to 200 characters; lines are truncated). The full file is at "
+                    f"{input_path}:\n{input_preview}\n\n"
+                )
+            )
             prompt = (
                 f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md.\n\n"
                 "AGENTS.md is already in your context and this prompt contains everything needed; "
                 "do not read other files or explore the repo. Write the solution, put the example "
                 f"into examples/{year}/day{day:02d}.txt and EXAMPLE, then verify in ONE shell command: "
-                f"example run, real run, and the inline EXAMPLE run. Do not fetch anything or submit answers.\n\n"
+                f"example run for EVERY example in the puzzle text with a stated answer for this part, real run, "
+                "and inline EXAMPLE run, using asserts in that single shell command. Do not fetch anything or "
+                "submit answers. After verification, your final message must be just one line: "
+                f"Part {part}: <answer> (examples ok) — no report or change list.\n\n"
                 f"Puzzle text (puzzles/{year}/day{day:02d}.md):\n{puzzle}\n\n"
-                f"Input shape: {len(input_lines)} lines, max line length "
-                f"{max(map(len, input_lines), default=0)} characters. First 10 lines "
-                "(each truncated to 200 characters):\n"
-                f"{input_preview}\n\n"
+                f"{input_block}"
                 f"Current solution (solutions/{year}/day{day:02d}.py):\n{solution.read_text()}"
             )
             if rejected:

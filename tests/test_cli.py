@@ -134,8 +134,9 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
     assert command[command.index("-C") + 1] == str(tmp_path)
     assert command[command.index("-o") + 1].endswith(f"part{expected}.md")
     assert "Puzzle body " + markdown in command[-1]
-    assert "Input shape: 2 lines, max line length 9 characters" in command[-1]
-    assert "First 10 lines (each truncated to 200 characters):\ninput\nlong line" in command[-1]
+    assert "Full input (inputs/2026/day03.txt):\ninput\nlong line" in command[-1]
+    assert "EVERY example in the puzzle text with a stated answer for this part" in command[-1]
+    assert f"Part {expected}: <answer> (examples ok)" in command[-1]
     assert "Current solution" in command[-1]
     assert "do not read other files or explore the repo" in command[-1]
     assert "Do not fetch anything or submit answers." in command[-1]
