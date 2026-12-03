@@ -132,6 +132,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
         rejected = [record["answer"] for record in records if record["part"] == part and record["kind"] == "wrong"]
         for attempt in range(1, attempts + 1):
             output = root / ".codex-runs" / f"{year}-day{day:02d}-part{part}.md"
+            check_script = f".codex-runs/check_{year}_day{day:02d}_part{part}.py"
             input_block = (
                 f"Full input ({input_path}):\n{text}\n\n"
                 if len(text) <= 8000
@@ -146,9 +147,13 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md.\n\n"
                 "AGENTS.md is already in your context and this prompt contains everything needed; "
                 "do not read other files or explore the repo. Write the solution, put the example "
-                f"into examples/{year}/day{day:02d}.txt and EXAMPLE, then verify in ONE shell command: "
-                f"example run for EVERY example in the puzzle text with a stated answer for this part, real run, "
-                "and inline EXAMPLE run, using asserts in that single shell command. Do not fetch anything or "
+                f"into examples/{year}/day{day:02d}.txt and EXAMPLE. Write verification once to "
+                f"{check_script} and run it with `uv run python {check_script}`. The script must check EVERY "
+                "example in the puzzle text with a stated answer for this part, plus the real input and inline "
+                "EXAMPLE. It must print got/expected for every example and continue through all checks even "
+                "when one mismatches, then exit non-zero if any check failed. On a fix, edit the solution and "
+                f"rerun the same script; edit the check script only if the check itself is wrong. Never write "
+                "to /tmp; scratch files go in .codex-runs/. Do not fetch anything or "
                 "submit answers. After verification, your final message must be just one line: "
                 f"Part {part}: <answer> (examples ok) — no report or change list.\n\n"
                 f"Puzzle text (puzzles/{year}/day{day:02d}.md):\n{puzzle}\n\n"
@@ -165,7 +170,10 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                     f"({previous['detail'] or 'wrong'}). All rejected answers for this part: "
                     f"{', '.join(rejected)}. Find the bug; re-check the example and the puzzle text."
                 )
-            command = ["codex", "exec", "-s", "workspace-write", "-C", str(root), "-o", str(output), prompt]
+            command = ["codex", "exec"]
+            if part == 2 or rejected:
+                command.extend(["-c", 'model_reasoning_effort="medium"'])
+            command.extend(["-s", "workspace-write", "-C", str(root), "-o", str(output), prompt])
             print(f"part {part}: running Codex")
             try:
                 env = os.environ.copy()

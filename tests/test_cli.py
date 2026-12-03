@@ -135,7 +135,16 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
     assert command[command.index("-o") + 1].endswith(f"part{expected}.md")
     assert "Puzzle body " + markdown in command[-1]
     assert "Full input (inputs/2026/day03.txt):\ninput\nlong line" in command[-1]
+    check_script = f".codex-runs/check_2026_day03_part{expected}.py"
+    assert check_script in command[-1]
+    assert f"uv run python {check_script}" in command[-1]
     assert "EVERY example in the puzzle text with a stated answer for this part" in command[-1]
+    assert "continue through all checks even when one mismatches" in command[-1]
+    assert "Never write to /tmp" in command[-1]
+    if expected == 2:
+        assert command[2:4] == ["-c", 'model_reasoning_effort="medium"']
+    else:
+        assert "-c" not in command
     assert f"Part {expected}: <answer> (examples ok)" in command[-1]
     assert "Current solution" in command[-1]
     assert "do not read other files or explore the repo" in command[-1]
@@ -210,10 +219,12 @@ def test_solve_submits_both_parts(tmp_path, monkeypatch, capsys):
 def test_solve_wrong_then_correct_reprompts(tmp_path, monkeypatch, capsys):
     setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["too high", "That's the right answer!"])
     prompts = []
+    commands = []
     runs = 0
 
     def fake_run(command, **kwargs):
         nonlocal runs
+        commands.append(command)
         prompts.append(command[-1])
         runs += 1
         if runs > 1:
@@ -226,6 +237,7 @@ def test_solve_wrong_then_correct_reprompts(tmp_path, monkeypatch, capsys):
     assert len(prompts) == 2
     assert "previous answer 11" in prompts[1]
     assert "11" in prompts[1]
+    assert 'model_reasoning_effort="medium"' in commands[1]
 
 
 def test_solve_never_resubmits_logged_wrong(tmp_path, monkeypatch):
