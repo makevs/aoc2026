@@ -135,7 +135,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
             check_script = f".codex-runs/check_{year}_day{day:02d}_part{part}.py"
             input_block = (
                 f"Full input ({input_path}):\n{text}\n\n"
-                if len(text) <= 8000
+                if len(text) <= 30000
                 else (
                     f"Input shape: {len(input_lines)} lines, max line length "
                     f"{max(map(len, input_lines), default=0)} characters. First 10 lines "
@@ -149,9 +149,12 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 "do not read other files or explore the repo. Write the solution, put the example "
                 f"into examples/{year}/day{day:02d}.txt and EXAMPLE. Write verification once to "
                 f"{check_script} and run it with `uv run python {check_script}`. The script must check EVERY "
-                "example in the puzzle text with a stated answer for this part, plus the real input and inline "
-                "EXAMPLE. It must print got/expected for every example and continue through all checks even "
-                "when one mismatches, then exit non-zero if any check failed. On a fix, edit the solution and "
+                "example in the puzzle text with a stated answer for this part, plus the inline EXAMPLE, and print "
+                "the real-input result without an expected value (the real answer is unknown; never hardcode "
+                "one). No second reference solver or cross-check. It must print got/expected for every example "
+                "and continue through all checks even when one mismatches, then exit non-zero if any check "
+                "failed. Edit files with apply_patch, never with Python string replacement (a non-matching "
+                "replace fails silently). On a fix, edit the solution and "
                 f"rerun the same script; edit the check script only if the check itself is wrong. Never write "
                 "to /tmp; scratch files go in .codex-runs/. Do not fetch anything or "
                 "submit answers. After verification, your final message must be just one line: "
