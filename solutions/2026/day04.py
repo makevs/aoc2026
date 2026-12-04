@@ -19,12 +19,14 @@ from aoc import (
     shoelace_area2,
 )
 
-EXAMPLE = """rgbrgbrgbr
+EXAMPLE_PART1 = """rgbrgbrgbr
 ?rv
 o??v???y
 ??bg?v??
 ??b?????
 ???"""
+
+EXAMPLE = "rro???g?g?????r???????g???yy?v?o???vb?g???y??v?or????r?o????????r??v?r"
 
 
 def parse(text: str):
@@ -52,8 +54,20 @@ def part1(data):
 
 
 def part2(data):
-    """Solve part two for parsed data and return its answer."""
-    raise NotImplementedError
+    """Return the shortest repeating instruction sequence for one barcode."""
+    barcode = "".join(data)
+    for period in range(1, len(barcode) + 1):
+        instructions = [None] * period
+        for index, color in enumerate(barcode):
+            if color == "?":
+                continue
+            slot = index % period
+            if instructions[slot] is not None and instructions[slot] != color:
+                break
+            instructions[slot] = color
+        else:
+            return period
+    return len(barcode)
 
 
 if __name__ == "__main__":
