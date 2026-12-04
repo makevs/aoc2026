@@ -22,6 +22,8 @@ from aoc import (
 EXAMPLE = """...
 """
 
+EXAMPLES: list[tuple[int, str, object]] = []
+
 
 def parse(text: str):
     """Parse puzzle text and return data consumed by both parts."""

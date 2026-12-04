@@ -23,7 +23,9 @@ uv run aoc submit 1 1 ANSWER     # submit an answer manually
 
 Each solution defines `parse(text)`, `part1(data)`, `part2(data)`. A part that
 still raises `NotImplementedError` is reported as "not implemented". Solution
-files also have an inline `EXAMPLE` string runnable with
+files declare examples as `(part, input_text, expected_answer)` entries in
+`EXAMPLES`; verify examples and print the cached real-input result with
+`uv run aoc check N --part P`. Files also have an inline `EXAMPLE` string runnable with
 `uv run python solutions/2026/day01.py`. `aoc solve` pre-fetches the puzzle and
 input, then submits answers returned by the solution functions and continues
 when part 2 unlocks. Use `--no-submit` to print an answer for manual review;

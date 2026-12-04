@@ -1,6 +1,8 @@
 """Command-line interface for creating and running solutions."""
 
 import argparse
+from contextlib import redirect_stdout
+import io
 import json
 import importlib.util
 import os
@@ -70,6 +72,52 @@ def compute_answer(root: Path, year: int, day: int, part: int, text: str) -> str
     return answer or None
 
 
+def check(root: Path, day: int, year: int, part: int | None = None) -> bool:
+    """Check declared examples and report the cached real-input answer."""
+    path = _solution(root, year, day)
+    if not path.exists():
+        raise FileNotFoundError(f"solution not found: {path}")
+    spec = importlib.util.spec_from_file_location(f"solution_{year}_{day}", path)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        exec(compile(path.read_text(), path, "exec"), module.__dict__)
+    except Exception as error:
+        print(f"solution failed to load: {type(error).__name__}: {error}")
+        return False
+    examples = getattr(module, "EXAMPLES", [])
+    parts = [part] if part else [1, 2]
+    success = True
+    for number in parts:
+        selected = [(text, expected) for example_part, text, expected in examples if example_part == number]
+        if not selected:
+            print(f"no EXAMPLES for part {number}")
+            success = False
+        for index, (text, expected) in enumerate(selected, 1):
+            try:
+                got = str(getattr(module, f"part{number}")(module.parse(text))).strip()
+                expected_text = str(expected).strip()
+                ok = got == expected_text
+                print(f"example {index} (part {number}): got {got} / expected {expected_text}  {'OK' if ok else 'FAIL'}")
+            except Exception as error:
+                ok = False
+                print(f"example {index} (part {number}): FAIL ({type(error).__name__}: {error})")
+            success = success and ok
+        input_path = inputs.input_path(year, day, root)
+        if not input_path.exists():
+            raise FileNotFoundError(f"cached input not found: {input_path}")
+        text = input_path.read_text().rstrip("\n")
+        start = time.perf_counter()
+        try:
+            answer = compute_answer(root, year, day, number, text)
+        except Exception as error:
+            print(f"real input (part {number}): FAIL ({type(error).__name__}: {error})")
+            success = False
+            continue
+        elapsed = time.perf_counter() - start
+        print(f"real input (part {number}): {answer} ({elapsed:.6f}s)")
+    return success
+
+
 def default_day(now=None) -> int:
     """Return the AoC day today, requiring December."""
     current = now or datetime.now(timezone(timedelta(hours=-5)))
@@ -130,9 +178,9 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
             print("done")
             return
         rejected = [record["answer"] for record in records if record["part"] == part and record["kind"] == "wrong"]
+        check_failure = ""
         for attempt in range(1, attempts + 1):
             output = root / ".codex-runs" / f"{year}-day{day:02d}-part{part}.md"
-            check_script = f".codex-runs/check_{year}_day{day:02d}_part{part}.py"
             input_block = (
                 f"Full input ({input_path}):\n{text}\n\n"
                 if len(text) <= 30000
@@ -146,16 +194,12 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
             prompt = (
                 f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md.\n\n"
                 "AGENTS.md is already in your context and this prompt contains everything needed; "
-                "do not read other files or explore the repo. Write the solution, put the example "
-                f"into examples/{year}/day{day:02d}.txt and EXAMPLE. Write verification once to "
-                f"{check_script} and run it with `uv run python {check_script}`. The script must check EVERY "
-                "example in the puzzle text with a stated answer for this part, plus the inline EXAMPLE, and print "
-                "the real-input result without an expected value (the real answer is unknown; never hardcode "
-                "one). No second reference solver or cross-check. It must print got/expected for every example "
-                "and continue through all checks even when one mismatches, then exit non-zero if any check "
-                "failed. Edit files with apply_patch, never with Python string replacement (a non-matching "
-                "replace fails silently). On a fix, edit the solution and "
-                f"rerun the same script; edit the check script only if the check itself is wrong. Never write "
+                "do not read other files or explore the repo. Write the solution, put every example from the "
+                "puzzle text with a stated answer for this part into EXAMPLES in the solution file (verbatim "
+                "input and exact expected answer). Verify by running exactly "
+                f"`uv run aoc check {day} --year {year} --part {part}` and rerun it after each fix. Do not write "
+                "any other check or verification script or alternate solver. Edit files with apply_patch only. "
+                "Never write "
                 "to /tmp; scratch files go in .codex-runs/. Do not fetch anything or "
                 "submit answers. After verification, your final message must be just one line: "
                 f"Part {part}: <answer> (examples ok) — no report or change list.\n\n"
@@ -173,6 +217,8 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                     f"({previous['detail'] or 'wrong'}). All rejected answers for this part: "
                     f"{', '.join(rejected)}. Find the bug; re-check the example and the puzzle text."
                 )
+            if check_failure:
+                prompt += f"\n\nThe CLI's `aoc check` failed after your last run:\n{check_failure}Fix it."
             command = ["codex", "exec"]
             if part == 2 or rejected:
                 command.extend(["-c", 'model_reasoning_effort="medium"'])
@@ -185,6 +231,16 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 env["PYTHONDONTWRITEBYTECODE"] = "1"
                 subprocess.run(command, stdin=subprocess.DEVNULL, check=True, env=env)
             except subprocess.CalledProcessError:
+                raise SystemExit(1)
+            check_output = io.StringIO()
+            with redirect_stdout(check_output):
+                check_passed = check(root, day, year, part)
+            if not check_passed:
+                failure = check_output.getvalue()
+                print(failure, end="")
+                if attempt < attempts:
+                    check_failure = failure
+                    continue
                 raise SystemExit(1)
             answer = compute_answer(root, year, day, part, text)
             if answer is None:
@@ -290,7 +346,7 @@ def main(argv: list[str] | None = None) -> None:
     """Parse CLI arguments and run a command; user errors exit with status one."""
     parser = argparse.ArgumentParser(prog="aoc")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for command in ("new", "run", "fetch", "solve", "submit"):
+    for command in ("new", "run", "fetch", "solve", "submit", "check"):
         subparser = subparsers.add_parser(command)
         if command == "solve":
             subparser.add_argument("day", type=int, nargs="?")
@@ -304,8 +360,9 @@ def main(argv: list[str] | None = None) -> None:
         else:
             subparser.add_argument("day", type=int)
         subparser.add_argument("--year", type=int)
-        if command == "run":
+        if command in ("run", "check"):
             subparser.add_argument("--part", type=int, choices=(1, 2))
+        if command == "run":
             subparser.add_argument("-e", "--use-example", action="store_true")
             subparser.add_argument("--example", nargs="?", const="__default_example__")
     args = parser.parse_args(argv)
@@ -331,6 +388,9 @@ def main(argv: list[str] | None = None) -> None:
         elif args.command == "submit":
             success = submit(root, args.day, args.part, args.answer, year)
             if not success:
+                raise SystemExit(1)
+        elif args.command == "check":
+            if not check(root, args.day, year, args.part):
                 raise SystemExit(1)
         else:
             example = args.example

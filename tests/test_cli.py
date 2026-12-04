@@ -114,7 +114,7 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
 
     solution = tmp_path / "solutions/2026/day03.py"
     solution.parent.mkdir(parents=True, exist_ok=True)
-    solution.write_text("def parse(t): return t\ndef part1(d): return ' 42 '\ndef part2(d): return 2\n")
+    solution.write_text("EXAMPLES = [(1, 'sample', 1), (2, 'sample', 2)]\ndef parse(t): return t\ndef part1(d): return 1\ndef part2(d): return 2\n")
 
     def fake_run(command, **kwargs):
         calls["command"] = command
@@ -122,7 +122,11 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
         Path(command[command.index("-o") + 1]).write_text("report")
         solution_path = tmp_path / "solutions/2026/day03.py"
         solution_path.parent.mkdir(parents=True, exist_ok=True)
-        solution_path.write_text("def parse(t): return t\ndef part1(d): return 1\ndef part2(d): return 2\n")
+        solution_path.write_text("EXAMPLES = [(1, 'sample', 1), (2, 'sample', 2)]\n"
+                                  "def parse(t): return t\ndef part1(d): return 1\ndef part2(d): return 2\n")
+        cached = tmp_path / "inputs/2026/day03.txt"
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text("input\nlong line")
 
     monkeypatch.setattr(cli.subprocess, "run", fake_run)
     monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: "That's the right answer!")
@@ -135,12 +139,9 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
     assert command[command.index("-o") + 1].endswith(f"part{expected}.md")
     assert "Puzzle body " + markdown in command[-1]
     assert "Full input (inputs/2026/day03.txt):\ninput\nlong line" in command[-1]
-    check_script = f".codex-runs/check_2026_day03_part{expected}.py"
-    assert check_script in command[-1]
-    assert f"uv run python {check_script}" in command[-1]
-    assert "EVERY example in the puzzle text with a stated answer for this part" in command[-1]
-    assert "continue through all checks even when one mismatches" in command[-1]
-    assert "Never write to /tmp" in command[-1]
+    assert "EXAMPLES" in command[-1]
+    assert f"uv run aoc check 3 --year 2026 --part {expected}" in command[-1]
+    assert "Do not write any other check or verification script" in command[-1]
     if expected == 2:
         assert command[2:4] == ["-c", 'model_reasoning_effort="medium"']
     else:
@@ -174,10 +175,13 @@ def setup_solve(tmp_path, monkeypatch, puzzle="Part One\nPart Two", answers=None
     (tmp_path / "solutions/2026").mkdir(parents=True, exist_ok=True)
     (tmp_path / "solutions/template.py").write_text("# template")
     (tmp_path / "solutions/2026/day01.py").write_text(
+        "EXAMPLES = [(1, 'sample', " + repr(answers.get(1)) + "), (2, 'sample', " + repr(answers.get(2)) + ")]\n"
         "def parse(text): return text\n"
         f"def part1(data): return {answers.get(1)!r}\n"
         f"def part2(data): return {answers.get(2)!r}\n"
     )
+    (tmp_path / "inputs/2026").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "inputs/2026/day01.txt").write_text("real")
     monkeypatch.setattr(cli.inputs, "fetch_input", lambda *args: "real")
     monkeypatch.setattr(cli.inputs, "fetch_puzzle", lambda *args: puzzle)
     monkeypatch.setattr(cli.shutil, "which", lambda _: "/usr/bin/codex")
@@ -229,6 +233,7 @@ def test_solve_wrong_then_correct_reprompts(tmp_path, monkeypatch, capsys):
         runs += 1
         if runs > 1:
             (tmp_path / "solutions/2026/day01.py").write_text(
+                "EXAMPLES = [(1, 'sample', '12'), (2, 'sample', '22')]\n"
                 "def parse(text): return text\ndef part1(data): return '12'\ndef part2(data): return '22'\n"
             )
 
@@ -275,3 +280,50 @@ def test_solve_attempts_exhausted_exits_one(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         cli.solve(tmp_path, 1, 2026, attempts=2)
     assert exc.value.code == 1
+
+
+def test_check_matches_examples_and_reads_cached_input(tmp_path, capsys):
+    make_solution(tmp_path,
+                  "EXAMPLES = [(1, 'a b', 2)]\n"
+                  "def parse(text): return text.split()\n"
+                  "def part1(data): return len(data)\n"
+                  "def part2(data): return 0\n")
+    cached = tmp_path / "inputs/2025/day01.txt"
+    cached.parent.mkdir(parents=True)
+    cached.write_text("x y z\n")
+    assert cli.check(tmp_path, 1, 2025, 1)
+    output = capsys.readouterr().out
+    assert "example 1 (part 1): got 2 / expected 2  OK" in output
+    assert "real input (part 1): 3 (" in output
+
+
+def test_check_mismatch_and_no_examples_fail(tmp_path, capsys):
+    make_solution(tmp_path,
+                  "EXAMPLES = [(1, 'sample', 2)]\n"
+                  "def parse(text): return text\n"
+                  "def part1(data): return 1\n"
+                  "def part2(data): return 0\n")
+    cached = tmp_path / "inputs/2025/day01.txt"
+    cached.parent.mkdir(parents=True)
+    cached.write_text("real")
+    assert not cli.check(tmp_path, 1, 2025, 1)
+    assert "FAIL" in capsys.readouterr().out
+    make_solution(tmp_path,
+                  "EXAMPLES = []\ndef parse(text): return text\n"
+                  "def part1(data): return 1\ndef part2(data): return 0\n")
+    assert not cli.check(tmp_path, 1, 2025, 1)
+    assert "no EXAMPLES for part 1" in capsys.readouterr().out
+
+
+def test_solve_does_not_submit_when_example_gate_fails(tmp_path, monkeypatch, capsys):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One")
+    submitted = []
+    monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: submitted.append(args))
+    # The helper's declared expected answer is changed to force a deterministic gate failure.
+    solution = tmp_path / "solutions/2026/day01.py"
+    solution.write_text(solution.read_text().replace("(1, 'sample', '11')", "(1, 'sample', 'wrong')"))
+    with pytest.raises(SystemExit) as exc:
+        cli.solve(tmp_path, 1, 2026, attempts=1)
+    assert exc.value.code == 1
+    assert submitted == []
+    assert "expected wrong  FAIL" in capsys.readouterr().out
