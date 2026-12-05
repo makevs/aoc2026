@@ -21,7 +21,10 @@ from aoc import (
 
 EXAMPLE = """[9] [*9] [/2] [1->9] [oct] [bksp]"""
 
-EXAMPLES: list[tuple[int, str, object]] = [(1, EXAMPLE, 4268)]
+EXAMPLES: list[tuple[int, str, object]] = [
+    (1, EXAMPLE, 4268),
+    (2, EXAMPLE, 35332647),
+]
 
 
 def parse(text: str):
@@ -59,7 +62,30 @@ def part1(data):
 
 def part2(data):
     """Solve part two for parsed data and return its answer."""
-    raise NotImplementedError
+    reachable = {0}
+    frontier = [0]
+    while frontier:
+        value = frontier.pop()
+        for button in data:
+            action = button[1:-1]
+            if action == "bksp":
+                result = value // 10
+            elif action == "oct":
+                result = int(oct(value)[2:])
+            elif action.startswith("*"):
+                result = value * int(action[1:])
+            elif action.startswith("/"):
+                result = value // int(action[1:])
+            elif "->" in action:
+                source, target = action.split("->")
+                result = int(str(value).replace(source, target))
+            else:
+                result = int(str(value) + action) if value else int(action)
+
+            if result <= 9999 and result not in reachable:
+                reachable.add(result)
+                frontier.append(result)
+    return sum(reachable)
 
 
 if __name__ == "__main__":
