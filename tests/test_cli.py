@@ -143,7 +143,7 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
     assert f"uv run aoc check 3 --year 2026 --part {expected}" in command[-1]
     assert "Do not write any other check or verification script" in command[-1]
     if expected == 2:
-        assert command[2:4] == ["-c", 'model_reasoning_effort="medium"']
+        assert "-c" not in command
     else:
         assert "-c" not in command
     assert f"Part {expected}: <answer> (examples ok)" in command[-1]
@@ -242,7 +242,41 @@ def test_solve_wrong_then_correct_reprompts(tmp_path, monkeypatch, capsys):
     assert len(prompts) == 2
     assert "previous answer 11" in prompts[1]
     assert "11" in prompts[1]
-    assert 'model_reasoning_effort="medium"' in commands[1]
+    assert 'model_reasoning_effort="high"' in commands[1]
+
+
+def test_solve_computes_real_answer_once_per_attempt(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One")
+    original = cli.compute_answer
+    real_calls = []
+
+    def counted(root, year, day, part, text):
+        if text == "real":
+            real_calls.append((part, text))
+        return original(root, year, day, part, text)
+
+    monkeypatch.setattr(cli, "compute_answer", counted)
+    cli.solve(tmp_path, 1, 2026, no_submit=True)
+    assert real_calls == [(1, "real")]
+
+
+def test_solve_repeated_rejected_answer_explains_core_assumption(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["too high"])
+    log_path = tmp_path / ".codex-runs/2026-day01-submissions.json"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(json.dumps([{"part": 1, "answer": "11", "kind": "wrong", "detail": "too low"}]))
+    prompts = []
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        prompts.append(command[-1])
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        cli.solve(tmp_path, 1, 2026, attempts=2)
+    assert len(prompts) == 2
+    assert "Your new attempt produced 11 again, which was already rejected. Your approach is wrong, not a detail: re-read the puzzle text and question your core assumption." in prompts[1]
+    assert all('model_reasoning_effort="high"' in command for command in commands)
 
 
 def test_solve_never_resubmits_logged_wrong(tmp_path, monkeypatch):

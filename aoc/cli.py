@@ -74,6 +74,12 @@ def compute_answer(root: Path, year: int, day: int, part: int, text: str) -> str
 
 def check(root: Path, day: int, year: int, part: int | None = None) -> bool:
     """Check declared examples and report the cached real-input answer."""
+    passed, _ = _check(root, day, year, part)
+    return passed
+
+
+def _check(root: Path, day: int, year: int, part: int | None = None) -> tuple[bool, dict[int, str | None]]:
+    """Check examples and return each part's computed real-input answer."""
     path = _solution(root, year, day)
     if not path.exists():
         raise FileNotFoundError(f"solution not found: {path}")
@@ -83,10 +89,11 @@ def check(root: Path, day: int, year: int, part: int | None = None) -> bool:
         exec(compile(path.read_text(), path, "exec"), module.__dict__)
     except Exception as error:
         print(f"solution failed to load: {type(error).__name__}: {error}")
-        return False
+        return False, {}
     examples = getattr(module, "EXAMPLES", [])
     parts = [part] if part else [1, 2]
     success = True
+    answers = {}
     for number in parts:
         selected = [(text, expected) for example_part, text, expected in examples if example_part == number]
         if not selected:
@@ -112,10 +119,12 @@ def check(root: Path, day: int, year: int, part: int | None = None) -> bool:
         except Exception as error:
             print(f"real input (part {number}): FAIL ({type(error).__name__}: {error})")
             success = False
+            answers[number] = None
             continue
+        answers[number] = answer
         elapsed = time.perf_counter() - start
         print(f"real input (part {number}): {answer} ({elapsed:.6f}s)")
-    return success
+    return success, answers
 
 
 def default_day(now=None) -> int:
@@ -179,6 +188,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
             return
         rejected = [record["answer"] for record in records if record["part"] == part and record["kind"] == "wrong"]
         check_failure = ""
+        repeated_answer_failure = ""
         for attempt in range(1, attempts + 1):
             output = root / ".codex-runs" / f"{year}-day{day:02d}-part{part}.md"
             input_block = (
@@ -219,9 +229,11 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 )
             if check_failure:
                 prompt += f"\n\nThe CLI's `aoc check` failed after your last run:\n{check_failure}Fix it."
+            if repeated_answer_failure:
+                prompt += f"\n\n{repeated_answer_failure}"
             command = ["codex", "exec"]
-            if part == 2 or rejected:
-                command.extend(["-c", 'model_reasoning_effort="medium"'])
+            if attempt > 1 or rejected or check_failure:
+                command.extend(["-c", 'model_reasoning_effort="high"'])
             command.extend(["-s", "workspace-write", "-C", str(root), "-o", str(output), prompt])
             print(f"part {part}: running Codex")
             try:
@@ -234,7 +246,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 raise SystemExit(1)
             check_output = io.StringIO()
             with redirect_stdout(check_output):
-                check_passed = check(root, day, year, part)
+                check_passed, checked_answers = _check(root, day, year, part)
             if not check_passed:
                 failure = check_output.getvalue()
                 print(failure, end="")
@@ -242,7 +254,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                     check_failure = failure
                     continue
                 raise SystemExit(1)
-            answer = compute_answer(root, year, day, part, text)
+            answer = checked_answers.get(part)
             if answer is None:
                 print(f"part {part}: no answer", file=sys.stderr)
                 raise SystemExit(1)
@@ -252,6 +264,10 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
             prior_wrong = any(record["part"] == part and record["answer"] == answer and record["kind"] == "wrong" for record in records)
             if prior_wrong:
                 kind, detail = "wrong", next(record["detail"] for record in records if record["part"] == part and record["answer"] == answer and record["kind"] == "wrong")
+                repeated_answer_failure = (
+                    f"Your new attempt produced {answer} again, which was already rejected. "
+                    "Your approach is wrong, not a detail: re-read the puzzle text and question your core assumption."
+                )
             else:
                 print(f"part {part}: submitting {answer}")
                 while True:
