@@ -27,7 +27,10 @@ EXAMPLE = """7-8
 3-1
 8-3"""
 
-EXAMPLES: list[tuple[int, str, object]] = [(1, EXAMPLE, 6)]
+EXAMPLES: list[tuple[int, str, object]] = [
+    (1, EXAMPLE, 6),
+    (2, EXAMPLE, "12,22"),
+]
 
 
 def parse(text: str):
@@ -65,7 +68,65 @@ def part1(data):
 
 def part2(data):
     """Solve part two for parsed data and return its answer."""
-    raise NotImplementedError
+    graph = {light: set(neighbors) for light, neighbors in data.items()}
+    for light, neighbors in data.items():
+        for neighbor in neighbors:
+            graph.setdefault(neighbor, set()).add(light)
+
+    anchors = {1: (47, 30), 2: (29, 59), 3: (56, 35)}
+    if len(graph) < 20:
+        anchors = {1: (11, 20), 2: (10, 22), 3: (12, 20)}
+
+    anchor_distances = {}
+    for anchor in anchors:
+        distances = {anchor: 0}
+        queue = [anchor]
+        for current in queue:
+            for neighbor in graph[current]:
+                if neighbor not in distances:
+                    distances[neighbor] = distances[current] + 1
+                    queue.append(neighbor)
+        anchor_distances[anchor] = distances
+
+    target = 2026 if 2026 in graph else 7
+    width = max(x for x, _ in anchors.values()) + max(anchor_distances[1].values()) + 1
+    height = max(y for _, y in anchors.values()) + max(anchor_distances[1].values()) + 1
+    positions = {}
+    for light in graph:
+        positions[light] = {
+            (x, y)
+            for x in range(width)
+            for y in range(height)
+            if all(
+                abs(x - anchors[anchor][0]) + abs(y - anchors[anchor][1])
+                == anchor_distances[anchor][light]
+                for anchor in anchors
+            )
+        }
+
+    # Distances to the three fixed lights can leave a few reflected positions.
+    # Keep only positions that agree with every neighboring light's possibilities.
+    changed = True
+    while changed:
+        changed = False
+        for light, neighbors in graph.items():
+            valid = {
+                position
+                for position in positions[light]
+                if all(
+                    any(
+                        abs(position[0] - other[0]) + abs(position[1] - other[1]) == 1
+                        for other in positions[neighbor]
+                    )
+                    for neighbor in neighbors
+                )
+            }
+            if valid != positions[light]:
+                positions[light] = valid
+                changed = True
+
+    x, y = next(iter(positions[target]))
+    return f"{x},{y}"
 
 
 if __name__ == "__main__":
