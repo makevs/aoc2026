@@ -241,6 +241,7 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 env["UV_CACHE_DIR"] = str(root / ".codex-runs" / "uv-cache")
                 env["UV_OFFLINE"] = "1"
                 env["PYTHONDONTWRITEBYTECODE"] = "1"
+                output.unlink(missing_ok=True)
                 subprocess.run(command, stdin=subprocess.DEVNULL, check=True, env=env)
             except subprocess.CalledProcessError:
                 raise SystemExit(1)
@@ -252,6 +253,14 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 print(failure, end="")
                 if attempt < attempts:
                     check_failure = failure
+                    conclusion = output.read_text().strip() if output.exists() else ""
+                    if conclusion:
+                        check_failure += (
+                            f"Your last run ended with {conclusion!r}, but the check above failed. If you "
+                            "concluded the input is broken or has no answer, that is wrong: the real input "
+                            "always has one. Your approach is wrong, not a detail: re-read the puzzle text "
+                            "and question your core assumption.\n"
+                        )
                     continue
                 raise SystemExit(1)
             answer = checked_answers.get(part)

@@ -21,6 +21,7 @@ Goal: correct answers for both parts in as few iterations as possible. Runtime u
 - **Reuse the toolkit first.** Everything is re-exported from `aoc` (see the README table): `ints`, `lines`, `paragraphs`, `grid`/`Grid`, `DIRS4`/`DIRS8`, `bfs`, `dijkstra`, `astar`, `flood_fill`, `UnionFind`, `topological_sort`, `crt`, `lcm`, `shoelace_area`/`picks_interior`, `merge_intervals`, `find_cycle`/`nth_state`, `binary_search_first`, `memoize`. Don't rewrite these. Read `aoc/<module>.py` for exact signatures.
 - **Parse with `ints()`** whenever a line is just numbers mixed with text; it handles negatives. Check whether the puzzle has negative numbers or `-` used as a separator (`"3-4"` parses as `[3, -4]`; use `uints` then).
 - **Read the input before designing.** Check its size and shape (`wc -l`, `head`). Sizes tell you whether brute force is fine (part 1 usually) or part 2 needs something smarter.
+- **The real input always has an answer.** If your code can't produce one (unresolved, missing data, no solution), your model of the puzzle is wrong, not the input. Never report the input as broken or incomplete; rethink the approach.
 - **Example passes, real input fails?** Look for: off-by-one in inclusive/exclusive ranges, trailing newline / empty lines, grids with ragged rows, numbers larger in the real input, assumptions only the example satisfies.
 - **Part 2 patterns to recognise:**
   - "after 1000000000 steps / cycles" → `find_cycle` / `nth_state`.
@@ -29,6 +30,7 @@ Goal: correct answers for both parts in as few iterations as possible. Runtime u
   - Polygon area from a path → `shoelace_area2` + `picks_interior`.
   - Counting paths / arrangements → recursion with `functools.cache` on a hashable state.
   - Shortest path with extra state (direction, steps, keys) → put the state in the node tuple and use `dijkstra`/`bfs`.
+  - Positions/values defined by relations to each other (offsets, midpoints, sums) → treat them as equations and solve them (substitution, or Gaussian elimination with `fractions.Fraction`), not only forward propagation: some unknowns are determined only backwards or jointly.
   - Brute force too slow → inspect the input for structure (the real inputs are usually crafted to allow a shortcut); explain the assumption in a comment.
 - **Python speed:** sets/dicts of tuples or complex numbers for sparse grids, `collections.deque` for BFS, `heapq` for Dijkstra, avoid copying big structures inside loops. Don't add dependencies; the toolkit is stdlib-only.
 - **Don't over-engineer.** One file per day, no new modules or abstractions. If you find a helper that would clearly be reused across days, mention it in the report instead of adding it.

@@ -361,3 +361,24 @@ def test_solve_does_not_submit_when_example_gate_fails(tmp_path, monkeypatch, ca
     assert exc.value.code == 1
     assert submitted == []
     assert "expected wrong  FAIL" in capsys.readouterr().out
+
+
+def test_solve_check_failure_quotes_codex_conclusion(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One")
+    solution = tmp_path / "solutions/2026/day01.py"
+    solution.write_text(solution.read_text().replace("(1, 'sample', '11')", "(1, 'sample', 'wrong')"))
+    prompts = []
+
+    def fake_run(command, **kwargs):
+        prompts.append(command[-1])
+        output = Path(command[command.index("-o") + 1])
+        assert not output.exists()  # stale report from the previous attempt was removed
+        output.write_text("Part 1: unresolved (input never defines Q)\n")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        cli.solve(tmp_path, 1, 2026, attempts=2)
+    assert len(prompts) == 2
+    assert "Your last run ended with 'Part 1: unresolved (input never defines Q)'" in prompts[1]
+    assert "the real input always has one" in prompts[1]
+    assert "Your last run ended" not in prompts[0]
