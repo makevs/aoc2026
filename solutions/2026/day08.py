@@ -6,6 +6,7 @@ Password length: 8"""
 
 EXAMPLES: list[tuple[int, str, object]] = [
     (1, EXAMPLE, "dceacbed"),
+    (2, EXAMPLE, "edebcaac"),
 ]
 
 
@@ -31,7 +32,29 @@ def part1(data):
 
 def part2(data):
     """Solve part two for parsed data and return its answer."""
-    raise NotImplementedError
+    seed, password_start, password_length = data
+    start = password_start + 100_000_000_000_000
+    seed_length = len(seed)
+
+    def letter_at(position: int) -> str:
+        # Step n appends n reversed characters after the previous string.
+        while position >= seed_length:
+            low, high = 1, 1
+            while seed_length + high * (high + 1) // 2 <= position:
+                high *= 2
+            while low < high:
+                middle = (low + high) // 2
+                previous_length = seed_length + (middle - 1) * middle // 2
+                if previous_length + middle > position:
+                    high = middle
+                else:
+                    low = middle + 1
+            step = low
+            previous_length = seed_length + (step - 1) * step // 2
+            position = 2 * step - 2 - (position - previous_length)
+        return seed[position]
+
+    return "".join(letter_at(start - 1 + offset) for offset in range(password_length))
 
 
 if __name__ == "__main__":
