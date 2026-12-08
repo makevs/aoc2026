@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sys
 import subprocess
 import time
@@ -72,13 +73,42 @@ def compute_answer(root: Path, year: int, day: int, part: int, text: str) -> str
     return answer or None
 
 
-def check(root: Path, day: int, year: int, part: int | None = None) -> bool:
+class ComputationTimeout(Exception):
+    """Raised when one check computation exceeds its time limit."""
+
+
+def _time_limit(seconds: float):
+    """Temporarily apply a wall-clock limit to the current computation."""
+    class Timer:
+        def __enter__(self):
+            self.handler = signal.getsignal(signal.SIGALRM)
+            self.timer = signal.getitimer(signal.ITIMER_REAL)
+            self.started = time.monotonic()
+            signal.signal(signal.SIGALRM, self._timeout)
+            signal.setitimer(signal.ITIMER_REAL, seconds)
+
+        @staticmethod
+        def _timeout(signum, frame):
+            raise ComputationTimeout
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, self.handler)
+            remaining, interval = self.timer
+            if remaining:
+                remaining = max(0, remaining - (time.monotonic() - self.started))
+                signal.setitimer(signal.ITIMER_REAL, remaining, interval)
+
+    return Timer()
+
+
+def check(root: Path, day: int, year: int, part: int | None = None, timeout: float = 10) -> bool:
     """Check declared examples and report the cached real-input answer."""
-    passed, _ = _check(root, day, year, part)
+    passed, _ = _check(root, day, year, part, timeout)
     return passed
 
 
-def _check(root: Path, day: int, year: int, part: int | None = None) -> tuple[bool, dict[int, str | None]]:
+def _check(root: Path, day: int, year: int, part: int | None = None, timeout: float = 10) -> tuple[bool, dict[int, str | None]]:
     """Check examples and return each part's computed real-input answer."""
     path = _solution(root, year, day)
     if not path.exists():
@@ -97,17 +127,21 @@ def _check(root: Path, day: int, year: int, part: int | None = None) -> tuple[bo
     for number in parts:
         selected = [(text, expected) for example_part, text, expected in examples if example_part == number]
         if not selected:
-            print(f"no EXAMPLES for part {number}")
+            print(f"no EXAMPLES for part {number}", flush=True)
             success = False
         for index, (text, expected) in enumerate(selected, 1):
             try:
-                got = str(getattr(module, f"part{number}")(module.parse(text))).strip()
+                with _time_limit(timeout):
+                    got = str(getattr(module, f"part{number}")(module.parse(text))).strip()
                 expected_text = str(expected).strip()
                 ok = got == expected_text
-                print(f"example {index} (part {number}): got {got} / expected {expected_text}  {'OK' if ok else 'FAIL'}")
+                print(f"example {index} (part {number}): got {got} / expected {expected_text}  {'OK' if ok else 'FAIL'}", flush=True)
+            except ComputationTimeout:
+                ok = False
+                print(f"example {index} (part {number}): FAIL (timeout after {timeout:g}s — likely an infinite loop or a too-slow approach)", flush=True)
             except Exception as error:
                 ok = False
-                print(f"example {index} (part {number}): FAIL ({type(error).__name__}: {error})")
+                print(f"example {index} (part {number}): FAIL ({type(error).__name__}: {error})", flush=True)
             success = success and ok
         input_path = inputs.input_path(year, day, root)
         if not input_path.exists():
@@ -115,15 +149,21 @@ def _check(root: Path, day: int, year: int, part: int | None = None) -> tuple[bo
         text = input_path.read_text().rstrip("\n")
         start = time.perf_counter()
         try:
-            answer = compute_answer(root, year, day, number, text)
+            with _time_limit(timeout):
+                answer = compute_answer(root, year, day, number, text)
+        except ComputationTimeout:
+            print(f"real input (part {number}): FAIL (timeout after {timeout:g}s — likely an infinite loop or a too-slow approach)", flush=True)
+            success = False
+            answers[number] = None
+            continue
         except Exception as error:
-            print(f"real input (part {number}): FAIL ({type(error).__name__}: {error})")
+            print(f"real input (part {number}): FAIL ({type(error).__name__}: {error})", flush=True)
             success = False
             answers[number] = None
             continue
         answers[number] = answer
         elapsed = time.perf_counter() - start
-        print(f"real input (part {number}): {answer} ({elapsed:.6f}s)")
+        print(f"real input (part {number}): {answer} ({elapsed:.6f}s)", flush=True)
     return success, answers
 
 
@@ -387,6 +427,8 @@ def main(argv: list[str] | None = None) -> None:
         subparser.add_argument("--year", type=int)
         if command in ("run", "check"):
             subparser.add_argument("--part", type=int, choices=(1, 2))
+        if command == "check":
+            subparser.add_argument("--timeout", type=float, default=10)
         if command == "run":
             subparser.add_argument("-e", "--use-example", action="store_true")
             subparser.add_argument("--example", nargs="?", const="__default_example__")
@@ -415,7 +457,7 @@ def main(argv: list[str] | None = None) -> None:
             if not success:
                 raise SystemExit(1)
         elif args.command == "check":
-            if not check(root, args.day, year, args.part):
+            if not check(root, args.day, year, args.part, args.timeout):
                 raise SystemExit(1)
         else:
             example = args.example

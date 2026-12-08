@@ -61,6 +61,25 @@ def test_run_single_part(tmp_path, capsys):
     assert "part 1" not in out
 
 
+def test_check_times_out_on_infinite_example(tmp_path, capsys):
+    make_solution(
+        tmp_path,
+        "EXAMPLES = [(2, 'sample', 1)]\n"
+        "def parse(text): return text\n"
+        "def part1(data): return 1\n"
+        "def part2(data):\n"
+        "    while True: pass\n",
+    )
+    input_path = tmp_path / "inputs/2025/day01.txt"
+    input_path.parent.mkdir(parents=True)
+    input_path.write_text("real")
+
+    assert cli.check(tmp_path, 1, 2025, part=2, timeout=0.2) is False
+    output = capsys.readouterr().out
+    assert "example 1 (part 2): FAIL (timeout after 0.2s" in output
+    assert "real input (part 2): FAIL (timeout after 0.2s" in output
+
+
 def test_main_missing_solution_exits_1(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.inputs, "repo_root", lambda: tmp_path)
     with pytest.raises(SystemExit) as exc:
