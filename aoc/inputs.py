@@ -76,11 +76,13 @@ class _PuzzleParser(HTMLParser):
             else:
                 self.stack.append((tag, ""))
         elif tag in ("em", "i"):
-            self.parts.append("*")
-            self.stack.append((tag, "*"))
+            marker = "" if self.pre else "*"
+            self.parts.append(marker)
+            self.stack.append((tag, marker))
         elif tag in ("strong", "b"):
-            self.parts.append("**")
-            self.stack.append((tag, "**"))
+            marker = "" if self.pre else "**"
+            self.parts.append(marker)
+            self.stack.append((tag, marker))
         elif tag == "ul":
             self._newline(2)
             self.stack.append((tag, "\n\n"))
@@ -144,6 +146,30 @@ def html_to_markdown(document: str) -> str:
     parser = _PuzzleParser()
     parser.feed(document)
     return parser.markdown()
+
+
+def _fenced_blocks(markdown: str):
+    """Yield fenced block matches, shared by extraction and prompt labeling."""
+    return re.finditer(r"(?m)^```[^\n]*\n(.*?)^```[^\n]*(?:\n|$)", markdown, re.DOTALL)
+
+
+def example_block(year: int, day: int, n: int, root=None) -> str:
+    """Return the 1-based nth fenced block from a cached puzzle statement."""
+    path = puzzle_path(year, day, root)
+    if not path.exists():
+        raise FileNotFoundError(f"cached puzzle not found: {path}")
+    blocks = list(_fenced_blocks(path.read_text()))
+    if n < 1 or n > len(blocks):
+        raise ValueError(f"example block {n} out of range; puzzle has {len(blocks)} fenced block(s)")
+    return blocks[n - 1].group(1).rstrip("\n")
+
+
+def _label_fenced_blocks(markdown: str) -> str:
+    """Add block numbers for the solve prompt without changing cached text."""
+    blocks = list(_fenced_blocks(markdown))
+    for number, block in reversed(list(enumerate(blocks, 1))):
+        markdown = markdown[:block.start()] + f"[Block {number}]\n" + markdown[block.start():]
+    return markdown
 
 
 def fetch_puzzle(year: int, day: int, root=None) -> str:

@@ -245,15 +245,19 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 f"Solve Advent of Code {year} day {day} part {part} following AGENTS.md.\n\n"
                 "AGENTS.md is already in your context and this prompt contains everything needed; "
                 "do not read other files or explore the repo. Write the solution, put every example from the "
-                "puzzle text with a stated answer for this part into EXAMPLES in the solution file (verbatim "
-                "input and exact expected answer). Verify by running exactly "
+                "puzzle text with a stated answer for this part into EXAMPLES in the solution file (exact input "
+                "and expected answer). For examples shown in a fenced block, import and use "
+                "`example_block(YEAR, DAY, N)` with the actual year, day, and block number; never retype it. "
+                "A block with several sub-examples separated by blank lines may be sliced, e.g. "
+                "`example_block(...).split(\"\\n\\n\")[0]`. Only type out short inline examples from prose. "
+                "EXAMPLE can use `example_block` too. Verify by running exactly "
                 f"`uv run aoc check {day} --year {year} --part {part}` and rerun it after each fix. Do not write "
                 "any other check or verification script or alternate solver. Edit files with apply_patch only. "
                 "Never write "
                 "to /tmp; scratch files go in .codex-runs/. Do not fetch anything or "
                 "submit answers. After verification, your final message must be just one line: "
                 f"Part {part}: <answer> (examples ok) — no report or change list.\n\n"
-                f"Puzzle text (puzzles/{year}/day{day:02d}.md):\n{puzzle}\n\n"
+                f"Puzzle text (puzzles/{year}/day{day:02d}.md):\n{inputs._label_fenced_blocks(puzzle)}\n\n"
                 f"{input_block}"
                 f"Current solution (solutions/{year}/day{day:02d}.py):\n{solution.read_text()}"
             )
@@ -298,8 +302,9 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                         check_failure += (
                             f"Your last run ended with {conclusion!r}, but the check above failed. If you "
                             "concluded the input is broken or has no answer, that is wrong: the real input "
-                            "always has one. Your approach is wrong, not a detail: re-read the puzzle text "
-                            "and question your core assumption.\n"
+                            "always has one. First compare any hand-typed example input with the puzzle text "
+                            "(use example_block instead of retyping); if the inputs match, re-read the puzzle "
+                            "and question the core assumption.\n"
                         )
                     continue
                 raise SystemExit(1)

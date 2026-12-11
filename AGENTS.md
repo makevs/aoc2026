@@ -10,7 +10,7 @@ Goal: correct answers for both parts in as few iterations as possible. Runtime u
 ## Workflow
 
 1. The human runs `uv run aoc solve N --wait`, which creates the solution if needed, pre-fetches puzzle/input, solves, and submits answers automatically. Use `--no-submit` for answer review without submission.
-2. Copy the puzzle's example input into `examples/<year>/dayNN.txt` and declare each stated example answer in `EXAMPLES` as `(part, input_text, expected_answer)`.
+2. Use `example_block(year, day, n)` for fenced puzzle examples instead of copying them by hand; declare each stated answer in `EXAMPLES` as `(part, input_text, expected_answer)`.
 3. Write `parse`, then `part1`. Run `uv run aoc check N --part 1` until all declared examples match.
 4. Run `uv run aoc run N --part 1` on the real input.
 5. Same for part 2 when its text is available. Keep part 1 working; extend `parse` rather than forking it.

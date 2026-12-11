@@ -41,6 +41,7 @@ inputs, examples and Codex logs are gitignored.
 | Module | Contents |
 |---|---|
 | `aoc.parse` | `ints` (signed; `"3-4"` → `[3, -4]`), `uints`, `floats`, `lines`, `paragraphs`, `words`, `grid`, `chunks` |
+| `aoc.inputs` | `example_block(year, day, n)` extracts the 1-based nth fenced block from a cached puzzle |
 | `aoc.grid` | `(row, col)` points, `UP/DOWN/LEFT/RIGHT`, `DIRS4` (clockwise), `DIRS8`, `turn_left/right`, `manhattan`, `Grid` (get/set, bounds, neighbors, find, rotate, transpose, copy), `sparse_grid` |
 | `aoc.graph` | `bfs`, `bfs_path`, `dijkstra`, `astar`, `flood_fill`, `connected_components`, `topological_sort`, `UnionFind`, `floyd_warshall`, `longest_path_dag`. Neighbor functions are callables, so any hashable state works |
 | `aoc.maths` | `lcm`, `extended_gcd`, `mod_inverse`, `crt` (non-coprime too), `shoelace_area`/`shoelace_area2`, `picks_interior(area2, boundary)`, `solve_linear_2x2` (exact `Fraction`s), `divisors`, `is_prime`, `primes_upto`, `prod`, `sign` |

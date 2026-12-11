@@ -13,6 +13,7 @@ from .graph import (
     topological_sort,
 )
 from .grid import DIRS4, DIRS8, DOWN, LEFT, RIGHT, UP, Grid, Point, manhattan, sparse_grid, turn_left, turn_right
+from .inputs import example_block
 from .maths import (
     crt,
     divisors,

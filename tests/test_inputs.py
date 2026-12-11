@@ -116,6 +116,34 @@ def test_html_to_markdown_realistic_snippet():
         assert junk not in markdown
 
 
+def test_html_to_markdown_suppresses_emphasis_inside_pre_and_keeps_prose_emphasis():
+    html = '<article class="day-desc"><p><em>outside</em></p><pre><code>#<em>@</em><strong><i>+</i></strong>#</code></pre><p><strong>after</strong></p><pre>tail</pre></article>'
+    markdown = inputs.html_to_markdown(html)
+    assert "*outside*" in markdown
+    assert "#@+#" in markdown
+    assert "**after**" in markdown
+    assert "```\ntail\n```" in markdown
+    assert "\n``` \n\n" not in markdown
+
+
+def test_example_block_preserves_content_and_validates_number(tmp_path):
+    from aoc import example_block
+
+    path = tmp_path / "puzzles/2026/day10.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("Intro\n\n```\n  first\n\nlast\n``` \n\n```text\nsecond\n```\n")
+    assert example_block(2026, 10, 1, tmp_path) == "  first\n\nlast"
+    assert example_block(2026, 10, 2, tmp_path) == "second"
+    for number in (0, 3):
+        with pytest.raises(ValueError, match="out of range"):
+            example_block(2026, 10, number, tmp_path)
+
+
+def test_example_block_missing_cache_is_clear(tmp_path):
+    with pytest.raises(FileNotFoundError, match="cached puzzle not found"):
+        inputs.example_block(2026, 10, 1, tmp_path)
+
+
 @pytest.mark.parametrize(
     ("response", "verdict"),
     [

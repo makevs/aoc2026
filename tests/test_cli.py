@@ -174,6 +174,25 @@ def test_solve_part_detection_and_codex_command(tmp_path, monkeypatch, markdown,
     assert calls["kwargs"]["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
+def test_solve_labels_fenced_blocks_and_teaches_example_block(tmp_path, monkeypatch):
+    puzzle = "Intro\n\n```text\nfirst\n```\n\n```\nsecond\n```"
+    setup_solve(tmp_path, monkeypatch, puzzle=puzzle)
+    prompts = []
+
+    def fake_run(command, **kwargs):
+        prompts.append(command[-1])
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    cli.solve(tmp_path, 1, 2026, no_submit=True)
+    prompt = prompts[0]
+    assert "[Block 1]\n```text\nfirst\n```" in prompt
+    assert "[Block 2]\n```\nsecond\n```" in prompt
+    assert "`example_block(YEAR, DAY, N)`" in prompt
+    assert "never retype it" in prompt
+    assert "Only type out short inline examples from prose" in prompt
+    assert "EXAMPLE can use `example_block` too" in prompt
+
+
 @pytest.mark.parametrize(
     ("response", "expected"),
     [
@@ -401,3 +420,7 @@ def test_solve_check_failure_quotes_codex_conclusion(tmp_path, monkeypatch):
     assert "Your last run ended with 'Part 1: unresolved (input never defines Q)'" in prompts[1]
     assert "the real input always has one" in prompts[1]
     assert "Your last run ended" not in prompts[0]
+    assert "First compare any hand-typed example input with the puzzle text" in prompts[1]
+    assert "use example_block instead of retyping" in prompts[1]
+    assert "if the inputs match, re-read the puzzle and question the core assumption." in prompts[1]
+    assert "real input always has one" in prompts[1]
