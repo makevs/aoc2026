@@ -24,6 +24,7 @@ EXAMPLE = example_block(2026, 11, 1)
 
 EXAMPLES: list[tuple[int, str, object]] = [
     (1, example_block(2026, 11, 1), 3545),
+    (2, example_block(2026, 11, 1), 40),
 ]
 
 
@@ -67,7 +68,66 @@ def part1(data):
 
 def part2(data):
     """Solve part two for parsed data and return its answer."""
-    raise NotImplementedError
+    intervals = [(2026, 2026)]
+
+    def intersect(interval, bounds):
+        lo, hi = interval
+        bound_lo, bound_hi = bounds
+        if bound_lo is not None and (lo is None or lo < bound_lo):
+            lo = bound_lo
+        if bound_hi is not None and (hi is None or hi > bound_hi):
+            hi = bound_hi
+        return None if lo is not None and hi is not None and lo > hi else (lo, hi)
+
+    def merge(ranges):
+        ranges.sort(key=lambda interval: float("-inf") if interval[0] is None else interval[0])
+        merged = []
+        for lo, hi in ranges:
+            if not merged:
+                merged.append([lo, hi])
+                continue
+            previous = merged[-1]
+            if previous[1] is None or lo is None or lo <= previous[1] + 1:
+                if previous[1] is None or hi is None:
+                    previous[1] = None
+                else:
+                    previous[1] = max(previous[1], hi)
+            else:
+                merged.append([lo, hi])
+        return [(lo, hi) for lo, hi in merged]
+
+    for reverse, value, condition in reversed(data):
+        preimages = []
+        for lo, hi in intervals:
+            if reverse:
+                mapped = (None if hi is None else value - hi,
+                          None if lo is None else value - lo)
+            else:
+                mapped = (None if lo is None else lo - value,
+                          None if hi is None else hi - value)
+
+            if condition is None:
+                preimages.append(mapped)
+                continue
+
+            operator, threshold = condition
+            if operator == "<":
+                active = (None, threshold - 1)
+                inactive = (threshold, None)
+            else:
+                active = (threshold + 1, None)
+                inactive = (None, threshold)
+
+            skipped = intersect((lo, hi), inactive)
+            if skipped is not None:
+                preimages.append(skipped)
+            executed = intersect(mapped, active)
+            if executed is not None:
+                preimages.append(executed)
+
+        intervals = merge(preimages)
+
+    return sum(hi - lo + 1 for lo, hi in intervals)
 
 
 if __name__ == "__main__":
