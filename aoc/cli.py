@@ -28,6 +28,11 @@ def _solution(root: Path, year: int, day: int) -> Path:
     return Path(root) / "solutions" / str(year) / f"day{day:02d}.py"
 
 
+def _final_day(year: int) -> int:
+    """Return the final Advent of Code day for an event year."""
+    return 12 if year >= 2025 else 25
+
+
 def new(root: Path, day: int, year: int) -> None:
     """Create a solution and empty example, raising on an existing solution."""
     path = _solution(root, year, day)
@@ -209,8 +214,6 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
     solution = _solution(root, year, day)
     if not solution.exists():
         new(root, day, year)
-    if not shutil.which("codex"):
-        raise RuntimeError("codex is not on PATH")
     log_path = root / ".codex-runs" / f"{year}-day{day:02d}-submissions.json"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     input_lines = text.splitlines()
@@ -226,6 +229,24 @@ def solve(root: Path, day: int, year: int, wait: bool = False, no_submit: bool =
                 continue
             print("done")
             return
+        if part == 2 and day == _final_day(year):
+            if no_submit:
+                print("part 2: free final star (answer 0)")
+                return
+            print("part 2: submitting 0")
+            response = inputs.submit_answer(year, day, 2, "0", root)
+            print(response)
+            kind, detail = verdict(response)
+            records.append({"part": 2, "answer": "0", "kind": kind, "detail": detail})
+            log_path.write_text(json.dumps(records, indent=2) + "\n")
+            if kind in ("correct", "already_solved"):
+                print("done")
+                return
+            if "right level" in response.lower() or "stars" in response.lower():
+                print("part 2: not enough stars to claim the free final star", file=sys.stderr)
+            raise SystemExit(1)
+        if not shutil.which("codex"):
+            raise RuntimeError("codex is not on PATH")
         rejected = [record["answer"] for record in records if record["part"] == part and record["kind"] == "wrong"]
         check_failure = ""
         repeated_answer_failure = ""

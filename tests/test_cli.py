@@ -258,6 +258,42 @@ def test_solve_submits_both_parts(tmp_path, monkeypatch, capsys):
     assert commits == [1, 2]
 
 
+def test_solve_final_day_part_two_submits_zero_without_codex(tmp_path, monkeypatch, capsys):
+    (tmp_path / "solutions/2026").mkdir(parents=True)
+    solution = tmp_path / "solutions/2026/day12.py"
+    solution.write_text("def parse(text): return text\ndef part1(data): return 1\ndef part2(data): raise NotImplementedError\n")
+    submitted = []
+    monkeypatch.setattr(cli.inputs, "fetch_input", lambda *args: "real")
+    monkeypatch.setattr(cli.inputs, "fetch_puzzle", lambda *args: "Part One\nPart Two")
+    monkeypatch.setattr(cli.shutil, "which", lambda _: None)
+    monkeypatch.setattr(cli.inputs, "submit_answer", lambda *args: submitted.append(args) or "That's the right answer!")
+    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: pytest.fail("Codex must not run"))
+    commits = []
+    monkeypatch.setattr(cli, "commit_solution", lambda *args: commits.append(args))
+
+    cli.solve(tmp_path, 12, 2026)
+
+    assert submitted == [(2026, 12, 2, "0", tmp_path)]
+    assert commits == []
+    assert "That's the right answer!" in capsys.readouterr().out
+    log = json.loads((tmp_path / ".codex-runs/2026-day12-submissions.json").read_text())
+    assert log == [{"part": 2, "answer": "0", "kind": "correct", "detail": None}]
+
+
+def test_solve_non_final_day_part_two_still_runs_codex(tmp_path, monkeypatch):
+    setup_solve(tmp_path, monkeypatch, puzzle="Part One\nPart Two")
+    prompts = []
+
+    def fake_run(command, **kwargs):
+        prompts.append(command[-1])
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    cli.solve(tmp_path, 1, 2026, no_submit=True)
+
+    assert len(prompts) == 1
+    assert "Solve Advent of Code 2026 day 1 part 2" in prompts[0]
+
+
 def test_solve_wrong_then_correct_reprompts(tmp_path, monkeypatch, capsys):
     setup_solve(tmp_path, monkeypatch, puzzle="Part One", responses=["too high", "That's the right answer!"])
     prompts = []
